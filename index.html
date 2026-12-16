@@ -467,6 +467,13 @@ form.article .btn.wide{display:block;width:100%;margin-top:14px}
   .topnav{width:100%;justify-content:space-between;gap:0}
   .topnav a{flex:1 1 auto;text-align:center}
 }
+.countbox{flex-wrap:wrap;row-gap:8px}
+.countbox input[type=date]{direction:ltr;unicode-bidi:isolate;text-align:center;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-family:inherit;font-size:14px;color:var(--ink);min-height:36px;color-scheme:light}
+[data-theme=dark] .countbox input[type=date]{color-scheme:dark}
+.countbox input[type=date]:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
+.topnav a[data-acc]{background:var(--accent);color:#fff;font-weight:800;padding:7px 16px;border-radius:99px;box-shadow:0 1px 3px color-mix(in srgb,var(--accent) 35%,transparent)}
+.topnav a[data-acc]:hover{background:var(--accent);color:#fff;filter:brightness(1.09)}
+@media (max-width:520px){.topnav a{padding:6px 7px;font-size:13.5px}.topnav a[data-acc]{padding:7px 12px}}
 
 </style>
 </head>
@@ -4860,7 +4867,8 @@ window.EXPLAIN.socio.c2 = [
     return '<header class="topbar"><div class="topbar-in">' +
       '<a class="brand" href="#/">' + LOGO + '<span>مراجعة الترم</span></a>' +
       '<nav class="topnav" aria-label="التنقل الرئيسي">' +
-      '<a href="#/">المواد</a><a href="#/drill">التدريب</a><a href="#/about">عن المطوّر</a>' +
+      '<a data-acc="1" href="#/account">دخول</a><a href="#/">المواد</a><a href="#/drill">التدريب</a>' +
+      '<a data-board="1" href="#/board">الترتيب</a><a href="#/about">عن المطوّر</a>' +
       '<button type="button" class="themebtn" data-theme-toggle aria-label="الوضع الداكن" title="الوضع الداكن">' +
       '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
       '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg></button>' +
@@ -6665,7 +6673,7 @@ window.EXPLAIN.socio.c2 = [
     if (!a) {
       a = document.createElement('a');
       a.setAttribute('data-acc', '1');
-      nav.insertBefore(a, nav.querySelector('.themebtn') || null);
+      nav.insertBefore(a, nav.firstChild);
     }
     a.href = '#/account';
     a.textContent = st.user ? 'حسابي' : 'دخول';
