@@ -5689,7 +5689,7 @@ window.EXPLAIN.socio.c2 = [
       ['#/wrong', 'أخطائي', w ? w + ' سؤال' : 'لسه فاضي'],
       ['#/hard', 'الأسئلة الصعبة', 'غلطتها مرتين أو أكتر'],
       ['#/weak', 'نقاط ضعفك', 'مستواك في كل مادة'],
-      ['#/stats', 'إحصائيات المذاكرة', st.n ? 'سلسلة ' + st.n + ' يوم' : 'ابدأ سلسلتك'],
+      ['#/stats', 'إحصائيات المذاكرة', st.n ? 'سلسلة ' + (window.ECD && window.ECD.daysPhrase ? window.ECD.daysPhrase(st.n) : st.n + ' يوم') : 'ابدأ سلسلتك'],
       ['#/mock', 'امتحان تجريبي', '20 سؤال بالوقت'],
       ['#/examday', 'وضع يوم الامتحان', 'العدّاد وخطة المراجعة'],
       ['#/install', 'ثبّت كتطبيق', 'يشتغل بدون إنترنت']
@@ -6040,7 +6040,8 @@ window.EXPLAIN.socio.c2 = [
     var left = '';
     if (d) {
       var diff = Math.ceil((new Date(d + 'T00:00:00') - new Date(today() + 'T00:00:00')) / 86400000);
-      left = diff > 0 ? ('باقي ' + diff + ' يوم') : diff === 0 ? 'الامتحان النهارده' : 'الامتحان بدأ';
+      var dp = (window.ECD && window.ECD.daysPhrase) ? window.ECD.daysPhrase : function (n) { return n + ' يوم'; };
+      left = diff > 0 ? ('باقي ' + dp(diff)) : diff === 0 ? 'الامتحان النهارده' : ('الامتحان بدأ من ' + dp(diff));
     }
     app.innerHTML = wrap(crumbs([['الرئيسية', '#/'], ['وضع يوم الامتحان']]) +
       '<section class="hero" style="padding:14px 0 2px"><h1 style="font-size:26px">وضع يوم الامتحان</h1>' +
