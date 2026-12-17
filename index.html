@@ -6632,7 +6632,7 @@ window.EXPLAIN.socio.c2 = [
     return fbP;
   }
 
-  var st = { user: null, ready: false, busy: false, again: false, msg: '', err: '', view: '', pending: 0, photo: '', custom: '', customSmall: '', google: '' };
+  var st = { user: null, ready: false, busy: false, again: false, msg: '', err: '', errCode: '', view: '', pending: 0, photo: '', custom: '', customSmall: '', google: '' };
 
   /* ---------- التقدم على الجهاز ---------- */
   function snapshot() {
@@ -6714,7 +6714,7 @@ window.EXPLAIN.socio.c2 = [
   function runPush() {
     if (!st.user || !st.user.emailVerified) { flushWaiters(); return; }
     if (st.busy) { st.again = true; return; }
-    st.busy = true; st.err = '';
+    st.busy = true; st.err = ''; st.errCode = '';
     return fb().then(function (f) {
       return st.user.getIdToken(true).then(function () { return f; });
     }).then(function (f) {
@@ -6740,7 +6740,8 @@ window.EXPLAIN.socio.c2 = [
       flushWaiters();
     }, function (e) {
       st.busy = false;
-      st.err = 'تعذر الحفظ: ' + (e && e.code ? e.code : e);
+      st.errCode = (e && e.code) || 'unknown';
+      st.err = 'تعذر الحفظ: ' + st.errCode;
       if (st.again) { st.again = false; setTimeout(runPush, 1500); return; }
       flushWaiters();
     });
@@ -6825,12 +6826,13 @@ window.EXPLAIN.socio.c2 = [
           '<button class="btn" id="resend" style="margin-top:8px">ابعت اللينك تاني</button></div>';
       }
       body += avatarEditor(u);
+      if (st.msg) body += note(st.msg, 'ok');
+      if (st.err) body += note(st.err, 'bad');
       body += '<div class="article"><p><b>الاسم:</b> ' + esc(u.displayName || '—') + '</p>' +
         '<p><b>الإيميل:</b> ' + esc(u.email || '—') + '</p>' +
         '<p><b>طريقة الدخول:</b> ' + esc(providerLabel(u)) + '</p>' +
         '<p><b>حالة الإيميل:</b> ' + (u.emailVerified ? 'متأكد ✓' : 'مش متأكد') + '</p>' +
         '<p><b>حفظ التقدم:</b> ' + (u.emailVerified ? 'شغال' : 'هيشتغل بعد تأكيد الإيميل') + '</p>' +
-        (st.err ? note(st.err) : '') +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">' +
         '<button class="btn" id="sync">حفظ دلوقتي</button>' +
         '<a class="btn" href="#/board" style="text-decoration:none">الترتيب</a>' +
@@ -6874,7 +6876,7 @@ window.EXPLAIN.socio.c2 = [
         '<p class="hint" style="margin-top:10px"><a href="#/account/reset" id="toreset">نسيت كلمة السر؟</a> · <a href="#/account/signup" id="tosignup">حساب جديد</a></p></form>';
     }
     var g = '<button class="gbtn" id="gbtn" type="button">' + GOOGLE_SVG + '<span>الدخول بجوجل</span></button>';
-    shell(head + (st.msg ? note(st.msg) : '') + (st.err ? note(st.err) : '') + form + g);
+    shell(head + (st.msg ? note(st.msg, 'ok') : '') + (st.err ? note(st.err, 'bad') : '') + form + g);
 
     var f = document.getElementById('f');
     if (f) f.onsubmit = function (ev) {
@@ -7094,6 +7096,17 @@ window.EXPLAIN.socio.c2 = [
   }
 
   function effPhoto() { return st.custom || st.google || ''; }
+  function photoErrHint(code) {
+    var m = {
+      'permission-denied': 'السيرفر رفض الحفظ: غالبًا الإيميل لسه مش متأكد، أو الصورة أكبر من المسموح. جرّب صورة تانية أصغر.',
+      'unauthenticated': 'الجلسة انتهت. اعمل دخول تاني وجرّب.',
+      'unavailable': 'النت فصل وسط الحفظ. جرّب تاني.',
+      'deadline-exceeded': 'الحفظ خد وقت أطول من المسموح. جرّب تاني.',
+      'resource-exhausted': 'الحد اليومي للسيرفر خلص. استنى شوية وجرّب.',
+      'unknown': 'مش عارفين السبب من السيرفر. جرّب تاني، ولو اتكررت ابعتلي الكود اللي فوق.'
+    };
+    return m[code] || 'جرّب تاني، ولو اتكررت ابعتلي الكود اللي فوق.';
+  }
   function avatarEditor(u) {
     var ph = effPhoto();
     var letter = esc(String(u.displayName || u.email || '؟').slice(0, 1));
@@ -7127,28 +7140,56 @@ window.EXPLAIN.socio.c2 = [
     };
     document.getElementById('avSave').onclick = function () {
       if (!pending) return;
+      if (!st.user || !st.user.emailVerified) {
+        st.msg = ''; st.err = 'الصورة محفظتش: الحساب لسه مش متأكد. افتح لينك التفعيل اللي في إيميلك الأول.'; notify(); return;
+      }
       st.custom = pending; st.customSmall = pendingSmall || pending;
+      var bigLen = pending.length, smallLen = (pendingSmall || pending).length;
       pending = ''; pendingSmall = '';
-      st.err = '';
+      st.err = ''; st.errCode = ''; st.msg = '';
       var btn = document.getElementById('avSave');
       if (btn) { btn.disabled = true; btn.textContent = 'بنحفظ…'; }
+      var uid = st.user.uid, want = st.custom;
       pushNow().then(function () {
         if (st.err) {
           st.msg = '';
-          st.err = 'الصورة محفظتش: ' + st.err;
+          st.err = 'الصورة محفظتش (' + (st.errCode || 'unknown') + '). ' + photoErrHint(st.errCode);
           notify();
           return;
         }
-        st.msg = 'اتحفظت الصورة ✓';
-        notify();
+        return fb().then(function (f) { return f.db.collection('users').doc(uid).get(); }).then(function (snap) {
+          var saved = snap && snap.exists ? (snap.data().photo || '') : '';
+          if (saved && saved === want) {
+            st.err = '';
+            st.msg = 'صورتك اتحفظت في حسابك ✓ (320 بكسل لصفحتك و128 لصف الترتيب، ' +
+              Math.round(bigLen / 1024) + ' كيلوبايت). هتفضل موجودة بعد ما تقفل الصفحة وتفتحها، ومش هترجع صورة جوجل تاني.';
+          } else {
+            st.err = 'الصورة محفظتش: السيرفر رجّع صورة قديمة. جرّب تحفظ تاني، ولو اتكررت قولي.';
+          }
+          notify();
+        }).catch(function (e) {
+          st.err = 'الصورة اتبعتت بس مش قادرين نتأكد من الحفظ (' + ((e && e.code) || 'read-failed') + '). افتح الصفحة تاني وشوف الصورة ظاهرة ولا لأ.';
+          notify();
+        });
       });
     };
     var dv = document.getElementById('avDel');
     if (dv) dv.onclick = function () {
       st.custom = ''; st.customSmall = '';
+      var uid = st.user ? st.user.uid : '';
+      st.err = ''; st.errCode = ''; st.msg = '';
+      dv.disabled = true; dv.textContent = 'بنشيل…';
       pushNow().then(function () {
-        st.msg = st.google ? 'اتشالت صورتك، ورجّعنا صورة جوجل.' : 'اتشالت صورتك، وعرضنا أول حرف من اسمك.';
-        notify();
+        if (st.err) { st.err = 'الصورة مش اتشالت (' + (st.errCode || 'unknown') + '). ' + photoErrHint(st.errCode); notify(); return; }
+        return fb().then(function (f) { return f.db.collection('users').doc(uid).get(); }).then(function (snap) {
+          var saved = snap && snap.exists ? (snap.data().photo || '') : '';
+          if (saved) { st.err = 'الصورة لسه موجودة في حسابك. جرّب تشيلها تاني.'; }
+          else { st.msg = st.google ? 'اتشالت صورتك، ورجّعنا صورة جوجل.' : 'اتشالت صورتك، وعرضنا أول حرف من اسمك.'; }
+          notify();
+        }).catch(function (e) {
+          st.err = 'الصورة اتشالت من هنا بس مش قادرين نتأكد (' + ((e && e.code) || 'read-failed') + '). افتح الصفحة تاني وشوف.';
+          notify();
+        });
       });
     };
   }
