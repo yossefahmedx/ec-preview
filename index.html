@@ -6632,7 +6632,7 @@ window.EXPLAIN.socio.c2 = [
     return fbP;
   }
 
-  var st = { user: null, ready: false, busy: false, msg: '', err: '', view: '', pending: 0, photo: '', custom: '', customSmall: '', google: '' };
+  var st = { user: null, ready: false, busy: false, again: false, msg: '', err: '', view: '', pending: 0, photo: '', custom: '', customSmall: '', google: '' };
 
   /* ---------- التقدم على الجهاز ---------- */
   function snapshot() {
@@ -6694,14 +6694,27 @@ window.EXPLAIN.socio.c2 = [
 
   /* ---------- المزامنة ---------- */
   var pushTimer = null;
+  var pushWaiters = [];
+  function flushWaiters() {
+    var w = pushWaiters; pushWaiters = [];
+    w.forEach(function (r) { try { r(); } catch (e) {} });
+  }
   function schedulePush() {
     if (!st.user || !st.user.emailVerified) return;
     clearTimeout(pushTimer);
     pushTimer = setTimeout(pushNow, 2500);
   }
   function pushNow() {
-    if (!st.user || !st.user.emailVerified || st.busy) return Promise.resolve();
-    st.busy = true;
+    if (!st.user || !st.user.emailVerified) return Promise.resolve();
+    return new Promise(function (resolve) {
+      pushWaiters.push(resolve);
+      runPush();
+    });
+  }
+  function runPush() {
+    if (!st.user || !st.user.emailVerified) { flushWaiters(); return; }
+    if (st.busy) { st.again = true; return; }
+    st.busy = true; st.err = '';
     return fb().then(function (f) {
       return st.user.getIdToken(true).then(function () { return f; });
     }).then(function (f) {
@@ -6721,7 +6734,16 @@ window.EXPLAIN.socio.c2 = [
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       });
       return Promise.all([pr, br]);
-    }).then(function () { st.busy = false; }, function (e) { st.busy = false; st.err = 'تعذر حفظ التقدم: ' + (e && e.code ? e.code : e); });
+    }).then(function () {
+      st.busy = false;
+      if (st.again) { st.again = false; return runPush(); }
+      flushWaiters();
+    }, function (e) {
+      st.busy = false;
+      st.err = 'تعذر الحفظ: ' + (e && e.code ? e.code : e);
+      if (st.again) { st.again = false; setTimeout(runPush, 1500); return; }
+      flushWaiters();
+    });
   }
   function pullAndMerge() {
     if (!st.user || !st.user.emailVerified) return Promise.resolve();
@@ -6919,18 +6941,23 @@ window.EXPLAIN.socio.c2 = [
   /* ---------- قص الصورة: سحب + تكبير + ماسك دايرة ---------- */
   function exportSquare(im, sx, sy, sw, size, budget) {
     var best = '';
-    [0.84, 0.74, 0.64, 0.54, 0.44].some(function (q) {
-      var c = document.createElement('canvas');
-      c.width = size; c.height = size;
-      var g = c.getContext('2d');
-      g.fillStyle = '#ffffff'; g.fillRect(0, 0, size, size);
-      g.drawImage(im, sx, sy, sw, sw, 0, 0, size, size);
-      var d = '';
-      try { d = c.toDataURL('image/webp', q); } catch (e) { d = ''; }
-      if (!d || d.indexOf('data:image/webp') !== 0) d = c.toDataURL('image/jpeg', q);
-      best = d;
-      return d.length <= budget;
-    });
+    var sizes = [size, Math.round(size * 0.9), Math.round(size * 0.8), Math.round(size * 0.7)];
+    var qs = [0.84, 0.74, 0.64, 0.54, 0.44];
+    for (var si = 0; si < sizes.length; si++) {
+      for (var qi = 0; qi < qs.length; qi++) {
+        var sz = sizes[si];
+        var c = document.createElement('canvas');
+        c.width = sz; c.height = sz;
+        var g = c.getContext('2d');
+        g.fillStyle = '#ffffff'; g.fillRect(0, 0, sz, sz);
+        g.drawImage(im, sx, sy, sw, sw, 0, 0, sz, sz);
+        var d = '';
+        try { d = c.toDataURL('image/webp', qs[qi]); } catch (e) { d = ''; }
+        if (!d || d.indexOf('data:image/webp') !== 0) d = c.toDataURL('image/jpeg', qs[qi]);
+        best = d;
+        if (d.length <= budget) return d;
+      }
+    }
     return best;
   }
 
@@ -7102,7 +7129,19 @@ window.EXPLAIN.socio.c2 = [
       if (!pending) return;
       st.custom = pending; st.customSmall = pendingSmall || pending;
       pending = ''; pendingSmall = '';
-      pushNow().then(function () { st.msg = 'اتحفظت الصورة ✓'; notify(); });
+      st.err = '';
+      var btn = document.getElementById('avSave');
+      if (btn) { btn.disabled = true; btn.textContent = 'بنحفظ…'; }
+      pushNow().then(function () {
+        if (st.err) {
+          st.msg = '';
+          st.err = 'الصورة محفظتش: ' + st.err;
+          notify();
+          return;
+        }
+        st.msg = 'اتحفظت الصورة ✓';
+        notify();
+      });
     };
     var dv = document.getElementById('avDel');
     if (dv) dv.onclick = function () {
