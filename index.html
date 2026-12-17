@@ -6726,7 +6726,8 @@ window.EXPLAIN.socio.c2 = [
         createdAt: firebase.firestore.FieldValue.serverTimestamp(),
         updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
         progress: prog,
-        photo: st.custom || ''
+        photo: st.custom || '',
+        photoSmall: st.customSmall || ''
       }, { merge: true });
       var br = f.db.collection('board').doc(u.uid).set({
         first: firstWord(name), total: sc.total, subjects: sc.subjects, n: sc.n,
@@ -6754,7 +6755,10 @@ window.EXPLAIN.socio.c2 = [
         if (d && d.progress) {
           try { mergeLocal(JSON.parse(d.progress)); } catch (e) {}
         }
-        if (d && typeof d.photo === 'string') { st.custom = d.photo; st.customSmall = d.photo; }
+        if (d && typeof d.photo === 'string') {
+          st.custom = d.photo;
+          st.customSmall = (typeof d.photoSmall === 'string' && d.photoSmall) ? d.photoSmall : d.photo;
+        }
         return pushNow();
       });
     }).catch(function () {});
