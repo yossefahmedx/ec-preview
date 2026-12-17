@@ -7066,6 +7066,7 @@ window.EXPLAIN.socio.c2 = [
     ov.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
   }
 
+  function effPhoto() { return st.custom || st.google || ''; }
   function avatarEditor(u) {
     var ph = effPhoto();
     var letter = esc(String(u.displayName || u.email || '؟').slice(0, 1));
