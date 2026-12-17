@@ -6632,7 +6632,7 @@ window.EXPLAIN.socio.c2 = [
     return fbP;
   }
 
-  var st = { user: null, ready: false, busy: false, msg: '', err: '', view: '', pending: 0, photo: '', custom: '', google: '' };
+  var st = { user: null, ready: false, busy: false, msg: '', err: '', view: '', pending: 0, photo: '', custom: '', customSmall: '', google: '' };
 
   /* ---------- التقدم على الجهاز ---------- */
   function snapshot() {
@@ -6717,7 +6717,7 @@ window.EXPLAIN.socio.c2 = [
       }, { merge: true });
       var br = f.db.collection('board').doc(u.uid).set({
         first: firstWord(name), total: sc.total, subjects: sc.subjects, n: sc.n,
-        photo: effPhoto(),
+        photo: st.customSmall || st.google || '',
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       });
       return Promise.all([pr, br]);
@@ -6731,7 +6731,7 @@ window.EXPLAIN.socio.c2 = [
         if (d && d.progress) {
           try { mergeLocal(JSON.parse(d.progress)); } catch (e) {}
         }
-        if (d && typeof d.photo === 'string') st.custom = d.photo;
+        if (d && typeof d.photo === 'string') { st.custom = d.photo; st.customSmall = d.photo; }
         return pushNow();
       });
     }).catch(function () {});
@@ -6917,29 +6917,20 @@ window.EXPLAIN.socio.c2 = [
 
   /* ---------- الصورة الشخصية ---------- */
   /* ---------- قص الصورة: سحب + تكبير + ماسك دايرة ---------- */
-  function exportSquare(im, sx, sy, sw) {
+  function exportSquare(im, sx, sy, sw, size, budget) {
     var best = '';
-    [128, 112, 96].some(function (sz) {
+    [0.84, 0.74, 0.64, 0.54, 0.44].some(function (q) {
       var c = document.createElement('canvas');
-      c.width = sz; c.height = sz;
+      c.width = size; c.height = size;
       var g = c.getContext('2d');
-      g.fillStyle = '#ffffff'; g.fillRect(0, 0, sz, sz);
-      g.drawImage(im, sx, sy, sw, sw, 0, 0, sz, sz);
+      g.fillStyle = '#ffffff'; g.fillRect(0, 0, size, size);
+      g.drawImage(im, sx, sy, sw, sw, 0, 0, size, size);
       var d = '';
-      try { d = c.toDataURL('image/webp', 0.8); } catch (e) { d = ''; }
-      if (!d || d.indexOf('data:image/webp') !== 0) d = c.toDataURL('image/jpeg', 0.8);
+      try { d = c.toDataURL('image/webp', q); } catch (e) { d = ''; }
+      if (!d || d.indexOf('data:image/webp') !== 0) d = c.toDataURL('image/jpeg', q);
       best = d;
-      return d.length <= 19000;
+      return d.length <= budget;
     });
-    var q = 0.7;
-    while (best.length > 19000 && q >= 0.4) {
-      var c2 = document.createElement('canvas');
-      c2.width = 96; c2.height = 96;
-      var g2 = c2.getContext('2d');
-      g2.drawImage(im, sx, sy, sw, sw, 0, 0, 96, 96);
-      best = c2.toDataURL('image/webp', q);
-      q -= 0.1;
-    }
     return best;
   }
 
@@ -7067,9 +7058,10 @@ window.EXPLAIN.socio.c2 = [
       var sy = im.height / 2 - (MASK / 2 + s2.y) / s;
       sx = Math.max(0, Math.min(im.width - sw, sx));
       sy = Math.max(0, Math.min(im.height - sw, sy));
-      var data = exportSquare(im, sx, sy, sw);
+      var big = exportSquare(im, sx, sy, sw, 320, 19000);
+      var small = exportSquare(im, sx, sy, sw, 128, 19000);
       close();
-      cb(data);
+      cb(big, small);
     };
     ov.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
   }
@@ -7085,7 +7077,7 @@ window.EXPLAIN.socio.c2 = [
         (st.custom ? '<button class="btn ghost" id="avDel" type="button">شيل صورتي</button>' : '') +
         '<p class="hint"><b>المعروض دلوقتي: ' + src + '.</b> ' +
         'صورتك اللي تختارها بتغلب صورة جوجل دايماً. لو شيلتها، بنرجع لصورة جوجل لو موجودة، ولو مفيش بنعرض أول حرف من اسمك. ' +
-        'بتتقصّ مربع وتتصغّر لـ96 بكسل (أقل من 20 كيلوبايت) وتتحفظ في حسابك، وبتظهر في الترتيب.</p>'
+        'بتتقصّ مربع وتتصغّر: 320 بكسل لصفحة حسابك و128 بكسل لصف الترتيب (كل واحدة أقل من 20 كيلوبايت)، وبتتحفظ في حسابك.</p>'
       : '<p class="hint">أكّد إيميلك الأول عشان تقدر تحط صورة.</p>';
     return '<div class="av-edit"><div class="av-prev" id="avPrev">' +
       (ph ? '<img src="' + esc(ph) + '" alt="">' : letter) + '</div>' +
@@ -7094,25 +7086,26 @@ window.EXPLAIN.socio.c2 = [
   function wireAvatar() {
     var fileEl = document.getElementById('avFile');
     if (!fileEl) return;
-    var pending = '';
+    var pending = '', pendingSmall = '';
     document.getElementById('avPick').onclick = function () { fileEl.click(); };
     fileEl.onchange = function () {
       var f = fileEl.files && fileEl.files[0];
       if (!f) return;
-      openCropper(f, function (data) {
-        pending = data;
+      openCropper(f, function (data, small) {
+        pending = data; pendingSmall = small;
         document.getElementById('avPrev').innerHTML = '<img src="' + data + '" alt="">';
         document.getElementById('avSave').disabled = false;
       });
     };
     document.getElementById('avSave').onclick = function () {
       if (!pending) return;
-      st.custom = pending; pending = '';
+      st.custom = pending; st.customSmall = pendingSmall || pending;
+      pending = ''; pendingSmall = '';
       pushNow().then(function () { st.msg = 'اتحفظت الصورة ✓'; notify(); });
     };
     var dv = document.getElementById('avDel');
     if (dv) dv.onclick = function () {
-      st.custom = '';
+      st.custom = ''; st.customSmall = '';
       pushNow().then(function () {
         st.msg = st.google ? 'اتشالت صورتك، ورجّعنا صورة جوجل.' : 'اتشالت صورتك، وعرضنا أول حرف من اسمك.';
         notify();
@@ -7419,7 +7412,7 @@ window.EXPLAIN.socio.c2 = [
           name: nm,
           stars: pick,
           text: (textEl.value || '').slice(0, 280),
-          photo: effPhoto(),
+          photo: st.customSmall || st.google || '',
           approved: false,
           createdAt: firebase.firestore.FieldValue.serverTimestamp(),
           updatedAt: firebase.firestore.FieldValue.serverTimestamp()
@@ -7452,7 +7445,7 @@ window.EXPLAIN.socio.c2 = [
         var was = st.user && st.user.uid;
         st.user = u; st.ready = true;
         st.google = (u && u.photoURL) || '';
-        if (!u) { st.custom = ''; st.photo = ''; }
+        if (!u) { st.custom = ''; st.customSmall = ''; st.photo = ''; }
         if (u && u.emailVerified && was !== u.uid) {
           pullAndMerge().then(function () { st.msg = 'تم حفظ تقدمك على حسابك.'; notify(); });
         } else notify();
