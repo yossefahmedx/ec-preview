@@ -543,6 +543,18 @@ form.article .btn.wide{display:block;width:100%;margin-top:14px}
 .rv-msg.ok{background:var(--ok-l);color:var(--ok)}
 .rv-msg.bad{background:var(--bad-l);color:var(--bad)}
 .rv-note{margin:0;font-size:12.5px;color:var(--mute);line-height:1.7}
+body.crop-open{overflow:hidden;touch-action:none}
+.crop-ov{position:fixed;inset:0;z-index:80;background:rgba(8,10,14,.86);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:16px;overscroll-behavior:contain}
+.crop-card{width:100%;max-width:360px;background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:16px;box-shadow:0 18px 50px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:12px;align-items:center}
+.crop-card h3{margin:0;font-size:15.5px;text-align:center;color:var(--ink)}
+.crop-stage{position:relative;overflow:hidden;border-radius:16px;background:#0b0d11;touch-action:none;user-select:none}
+.crop-stage img{position:absolute;left:50%;top:50%;transform-origin:center;will-change:transform;max-width:none;pointer-events:none;-webkit-user-drag:none}
+.crop-mask{position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 9999px rgba(0,0,0,.55);border:2px solid rgba(255,255,255,.85);pointer-events:none}
+.crop-zoomrow{display:flex;align-items:center;gap:10px;width:100%;color:var(--mute);font-size:13px}
+.crop-zoom{flex:1 1 auto;accent-color:var(--accent);height:26px}
+.crop-btns{display:flex;gap:10px;width:100%}
+.crop-btns .btn{flex:1 1 0;padding:11px 0;font-size:15px}
+.crop-card .hint{margin:0;font-size:12px;color:var(--mute);text-align:center;line-height:1.7}
 
 </style>
 </head>
@@ -6903,39 +6915,164 @@ window.EXPLAIN.socio.c2 = [
   }
 
   /* ---------- الصورة الشخصية ---------- */
-  function readSquare(file, cb) {
+  /* ---------- قص الصورة: سحب + تكبير + ماسك دايرة ---------- */
+  function exportSquare(im, sx, sy, sw) {
+    var best = '';
+    [128, 112, 96].some(function (sz) {
+      var c = document.createElement('canvas');
+      c.width = sz; c.height = sz;
+      var g = c.getContext('2d');
+      g.fillStyle = '#ffffff'; g.fillRect(0, 0, sz, sz);
+      g.drawImage(im, sx, sy, sw, sw, 0, 0, sz, sz);
+      var d = '';
+      try { d = c.toDataURL('image/webp', 0.8); } catch (e) { d = ''; }
+      if (!d || d.indexOf('data:image/webp') !== 0) d = c.toDataURL('image/jpeg', 0.8);
+      best = d;
+      return d.length <= 19000;
+    });
+    var q = 0.7;
+    while (best.length > 19000 && q >= 0.4) {
+      var c2 = document.createElement('canvas');
+      c2.width = 96; c2.height = 96;
+      var g2 = c2.getContext('2d');
+      g2.drawImage(im, sx, sy, sw, sw, 0, 0, 96, 96);
+      best = c2.toDataURL('image/webp', q);
+      q -= 0.1;
+    }
+    return best;
+  }
+
+  function openCropper(file, cb) {
     var fr = new FileReader();
     fr.onload = function () {
       var im = new Image();
-      im.onload = function () {
-        var size = 96, side = Math.min(im.width, im.height);
-        var sx = (im.width - side) / 2, sy = (im.height - side) / 2;
-        var out = '';
-        [0.72, 0.6, 0.5, 0.42].some(function (q) {
-          var c = document.createElement('canvas');
-          c.width = size; c.height = size;
-          var g = c.getContext('2d');
-          g.fillStyle = '#ffffff'; g.fillRect(0, 0, size, size);
-          g.drawImage(im, sx, sy, side, side, 0, 0, size, size);
-          try { out = c.toDataURL('image/webp', q); } catch (e) { out = c.toDataURL('image/jpeg', q); }
-          return out.length <= 19000;
-        });
-        if (out.length > 19000) {
-          var c2 = document.createElement('canvas');
-          c2.width = 72; c2.height = 72;
-          var g2 = c2.getContext('2d');
-          g2.drawImage(im, sx, sy, side, side, 0, 0, 72, 72);
-          out = c2.toDataURL('image/webp', 0.5);
-        }
-        cb(out);
-      };
-      im.onerror = function () { st.err = 'مش قادرين نقرا الصورة دي.'; draw(); };
+      im.onload = function () { buildCropper(im, cb); };
+      im.onerror = function () { st.err = 'مش قادرين نقرا الصورة دي. جرب صورة تانية.'; draw(); };
       im.src = fr.result;
     };
     fr.onerror = function () { st.err = 'مش قادرين نقرا الملف.'; draw(); };
     fr.readAsDataURL(file);
   }
-  function effPhoto() { return st.custom || st.google || ''; }
+
+  function buildCropper(im, cb) {
+    var MASK = Math.min(280, Math.max(180, Math.round(window.innerWidth * 0.7)));
+    var base = MASK / Math.min(im.width, im.height);
+    var s2 = { z: 1, x: 0, y: 0 };
+
+    var ov = document.createElement('div');
+    ov.className = 'crop-ov';
+    ov.setAttribute('role', 'dialog');
+    ov.setAttribute('aria-modal', 'true');
+    ov.setAttribute('aria-label', 'قص الصورة');
+    ov.innerHTML =
+      '<div class="crop-card">' +
+        '<h3>حرّك الصورة واختار الجزء اللي عايزه</h3>' +
+        '<div class="crop-stage" id="cropStage" style="width:' + MASK + 'px;height:' + MASK + 'px">' +
+          '<img id="cropImg" alt="" draggable="false">' +
+          '<div class="crop-mask" aria-hidden="true"></div>' +
+        '</div>' +
+        '<div class="crop-zoomrow"><span aria-hidden="true">－</span>' +
+        '<input class="crop-zoom" id="cropZoom" type="range" min="100" max="300" value="100" aria-label="تكبير الصورة">' +
+        '<span aria-hidden="true">＋</span></div>' +
+        '<div class="crop-btns"><button class="btn" id="cropSave" type="button">حفظ</button>' +
+        '<button class="btn soft" id="cropCancel" type="button">إلغاء</button></div>' +
+        '<p class="hint">اسحب بإصبعك تحرّك الصورة، وبإصبعين تكبّر. الماسك بيوريك اللي هيظهر في الترتيب.</p>' +
+      '</div>';
+    document.body.appendChild(ov);
+    document.body.classList.add('crop-open');
+
+    var stage = document.getElementById('cropStage');
+    var imgEl = document.getElementById('cropImg');
+    var zoomEl = document.getElementById('cropZoom');
+    imgEl.src = im.src;
+
+    function sc() { return base * s2.z; }
+    function clamp() {
+      var s = sc();
+      var mx = Math.max(0, (im.width * s - MASK) / 2);
+      var my = Math.max(0, (im.height * s - MASK) / 2);
+      s2.x = Math.max(-mx, Math.min(mx, s2.x));
+      s2.y = Math.max(-my, Math.min(my, s2.y));
+    }
+    var raf = 0;
+    function paint() {
+      if (raf) return;
+      raf = requestAnimationFrame(function () {
+        raf = 0;
+        clamp();
+        imgEl.style.transform = 'translate(-50%,-50%) translate(' + s2.x + 'px,' + s2.y + 'px) scale(' + sc() + ')';
+      });
+    }
+    paint();
+
+    var pts = {}, lastMid = null, pinch0 = 0, z0 = 1;
+    function mid() {
+      var k = Object.keys(pts);
+      if (k.length < 2) return null;
+      var a = pts[k[0]], b = pts[k[1]];
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
+    }
+    stage.addEventListener('pointerdown', function (e) {
+      try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+      pts[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var m = mid();
+      if (m) { pinch0 = m.d; z0 = s2.z; lastMid = m; }
+      e.preventDefault();
+    });
+    stage.addEventListener('pointermove', function (e) {
+      if (!pts[e.pointerId]) return;
+      var prev = pts[e.pointerId];
+      pts[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var m = mid();
+      if (m && pinch0) {
+        if (lastMid) { s2.x += m.x - lastMid.x; s2.y += m.y - lastMid.y; }
+        s2.z = Math.max(1, Math.min(3, z0 * (m.d / pinch0)));
+        zoomEl.value = String(Math.round(s2.z * 100));
+        lastMid = m;
+      } else {
+        s2.x += e.clientX - prev.x;
+        s2.y += e.clientY - prev.y;
+      }
+      paint();
+      e.preventDefault();
+    });
+    function up(e) {
+      delete pts[e.pointerId];
+      if (!Object.keys(pts).length) { pinch0 = 0; lastMid = null; }
+      else { var m = mid(); lastMid = m; pinch0 = m ? m.d : 0; z0 = s2.z; }
+    }
+    stage.addEventListener('pointerup', up);
+    stage.addEventListener('pointercancel', up);
+    stage.addEventListener('pointerleave', up);
+
+    zoomEl.oninput = function () {
+      var nz = Math.max(1, Math.min(3, (+zoomEl.value) / 100));
+      var k = nz / s2.z;
+      s2.x *= k; s2.y *= k;
+      s2.z = nz;
+      paint();
+    };
+
+    function close() {
+      document.body.classList.remove('crop-open');
+      if (raf) cancelAnimationFrame(raf);
+      ov.remove();
+    }
+    document.getElementById('cropCancel').onclick = close;
+    document.getElementById('cropSave').onclick = function () {
+      var s = sc();
+      var sw = MASK / s;
+      var sx = im.width / 2 - (MASK / 2 + s2.x) / s;
+      var sy = im.height / 2 - (MASK / 2 + s2.y) / s;
+      sx = Math.max(0, Math.min(im.width - sw, sx));
+      sy = Math.max(0, Math.min(im.height - sw, sy));
+      var data = exportSquare(im, sx, sy, sw);
+      close();
+      cb(data);
+    };
+    ov.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+  }
+
   function avatarEditor(u) {
     var ph = effPhoto();
     var letter = esc(String(u.displayName || u.email || '؟').slice(0, 1));
@@ -6961,7 +7098,7 @@ window.EXPLAIN.socio.c2 = [
     fileEl.onchange = function () {
       var f = fileEl.files && fileEl.files[0];
       if (!f) return;
-      readSquare(f, function (data) {
+      openCropper(f, function (data) {
         pending = data;
         document.getElementById('avPrev').innerHTML = '<img src="' + data + '" alt="">';
         document.getElementById('avSave').disabled = false;
